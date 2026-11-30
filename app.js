@@ -131,7 +131,9 @@ function firstLive() {
   for (const r of D.rows) { if (r[2] <= 0) continue; const kk = ckey(D.ads[r[0]]); const cur = FIRST.get(kk); if (cur === undefined || r[1] < cur) FIRST.set(kk, r[1]); }
   return FIRST;
 }
-const isNew = (c, a, b) => { const i = firstLive().get(c.key); return i !== undefined && i > 0 && inRange(D.days[i], a, b); };
+// Andy 2026-11-30: every ad's spend now reaches the board, incl. thousands of $1 tests; only $50+ in the range counts as live / new
+const LIVE_MIN = 50, isLive = c => c.usd >= LIVE_MIN;
+const isNew = (c, a, b) => { if (!isLive(c)) return false; const i = firstLive().get(c.key); return i !== undefined && i > 0 && inRange(D.days[i], a, b); };
 
 /* ---------------- money ---------------- */
 const fx = st => (D.fx && D.fx[st]) || 1;
@@ -290,7 +292,7 @@ function board(a, b, clan, mkt = S.market) {
     const who = c[C.fld]; if (!who) continue;
     let p = ppl.get(who);
     if (!p) { p = {name:who, sp:0, rev:0, fc:0, ta:0, pl:0, usdRev:0, concepts:[], launches:0, hits:0, mvp:false}; ppl.set(who, p); }
-    p.sp += c.sp; p.rev += revOf(c); p.fc += c.fc; p.ta += c.ta; p.pl += c.pr; p.concepts.push(c);
+    p.sp += c.sp; p.rev += revOf(c); p.fc += c.fc; p.ta += c.ta; p.pl += c.pr; if (isLive(c)) p.concepts.push(c);
     p.usdRev += revOf(c) * (localMode() ? fx(S.market) : 1);
     if (isNew(c, a, b)) p.launches++;
     if (c.usd >= 1000 && c.r[S.model] >= bm) p.hits++;
@@ -882,7 +884,7 @@ function pReports() {
     const perWeek = e.wk.reduce((x, y) => x + y, 0) / weeks.length;
     return `<div class="card rs-card">
       <div class="rs-head"><div class="portrait sm"><span>${esc(initials(e.n))}</span></div><div style="min-width:0"><div class="rs-name">${esc(e.n)}</div>
-        <div class="muted" style="font-size:12px">${e.cs.length} concepts live · ${e.launches} new · ${e.year} videos delivered in 2026 · <b style="color:var(--text)">${e.prod} editing now</b>${e.prodDE ? ` (${e.prodEN} EN + ${e.prodDE} 🇩🇪)` : ''}</div></div>
+        <div class="muted" style="font-size:12px">${e.cs.filter(isLive).length} concepts live · ${e.launches} new · ${e.year} videos delivered in 2026 · <b style="color:var(--text)">${e.prod} editing now</b>${e.prodDE ? ` (${e.prodEN} EN + ${e.prodDE} 🇩🇪)` : ''}</div></div>
         ${BB && BB.editors[e.n] ? `<button class="btn ghost sm" data-bnme="${esc(e.n)}" title="Owner preview of ${esc(e.n)}'s bonus card" style="margin-left:auto;margin-right:8px">Bonus ${MON(BB.months[bmsL])}: <b class="gold">$${Math.round(BB.editors[e.n].reduce((x, c) => x + (c.m[bmsL][8] || 0), 0))}</b></button>` : ''}
         <div class="rs-rank">#${idx + 1}<span>by spend</span></div></div>
       <div class="rs-stats">
