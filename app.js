@@ -841,6 +841,8 @@ function pReports() {
   const inRangeVids = PR ? PR.videos.filter(v => v.d >= a && v.d <= b) : []; // exact dates sent, so Week/Month/Year presets count exactly
   const names = new Set([...all.map(c => c.editor), ...vids.filter(v => v.d >= wk0 && v.editor).map(v => v.editor), ...inprod.filter(r => r.editor && r.editor !== 'Unassigned').map(r => r.editor)]);
   const prodN = (n, mk) => inprod.filter(r => r.editor === n && (!mk || (r.mk || 'EN') === mk)).reduce((x, r) => x + r.n, 0);
+  // Andy 2026-12-07: still editing = assigned and no delivery link yet; delivered = link pasted, waiting on upload or revision
+  const hasDl = inprod.some(r => r.dl != null), dlN = n => inprod.filter(r => r.editor === n).reduce((x, r) => x + (r.dl || 0), 0);
   const team = {agg:agg(all), hit:hitsOf(all), win:winOf(eligible), perWeek:0, spc:0};
   const activeEds = new Set(vids.filter(v => v.d >= wk0 && v.editor).map(v => v.editor)).size || 1;
   team.perWeek = vids.filter(v => v.d >= wk0 && v.editor).length / weeks.length / activeEds;
@@ -851,12 +853,14 @@ function pReports() {
   const busy = new Set(inprod.filter(r => r.editor && r.editor !== 'Unassigned').map(r => r.editor));
   team.prod = inprod.reduce((x, r) => x + r.n, 0); team.prodDE = inprod.filter(r => r.mk === 'DE').reduce((x, r) => x + r.n, 0);
   team.prodPer = busy.size ? inprod.filter(r => busy.has(r.editor)).reduce((x, r) => x + r.n, 0) / busy.size : 0;
+  team.dl = inprod.reduce((x, r) => x + (r.dl || 0), 0);
+  team.openPer = busy.size ? inprod.filter(r => busy.has(r.editor)).reduce((x, r) => x + r.n - (r.dl || 0), 0) / busy.size : 0;
   const eds = [...names].map(n => {
     const cs = all.filter(c => c.editor === n), my = vids.filter(v => v.editor === n);
     return {n, cs, a:agg(cs), hit:hitsOf(cs), win:winOf(eligible.filter(c => c.editor === n)),
       wk:weeks.map(w => my.filter(v => v.d >= w && v.d <= addD(w, 6)).length), bk:bks.map(x => my.filter(x.f).length),
       mine:inRangeVids.filter(v => v.editor === n), mix:cnt(inRangeVids.filter(v => v.editor === n)),
-      year:my.filter(v => v.d >= MIN_DAY).length, prod:prodN(n), prodEN:prodN(n, 'EN'), prodDE:prodN(n, 'DE'),
+      year:my.filter(v => v.d >= MIN_DAY).length, prod:prodN(n), prodEN:prodN(n, 'EN'), prodDE:prodN(n, 'DE'), dl:dlN(n), open:prodN(n) - dlN(n),
       launches:cs.filter(c => isNew(c, a, b)).length};
   }).filter(e => e.cs.length || e.wk.some(x => x) || e.prod).sort((x, y) => y.a.sp - x.a.sp || y.year - x.year);
   const chip = (v, t, kind) => { if (v == null || t == null || !isFinite(v) || !isFinite(t) || !t) return '<span class="cmpc">no team figure</span>';
@@ -872,7 +876,7 @@ function pReports() {
   const bnRun = n => ((BB && BB.editors[n]) || []).reduce((x, c) => x + bonusOf(c, bmsL).earned, 0);
   const bnTot = BB ? Object.keys(BB.editors).reduce((x, n) => x + bnRun(n), 0) : 0;
   h += `<div class="rs-team card"><div><span>Videos edited / editor</span><b>${team.inRange.toFixed(1)}</b><em class="muted" style="font-size:11px">in these dates</em></div>`; h += `<div><span>Editors' average</span><b class="${rc(teamBm)}">${x2(teamBm)} ROAS</b></div><div><span>Hit rate</span><b>${pct(rate(team.hit), 0)}</b></div><div><span>Win rate 2026</span><b>${pct(rate(team.win), 0)}</b></div>
-    <div><span>Hook · Hold</span><b>${pct(team.agg.hook, 0)} · ${pct(team.agg.hold, 0)}</b></div><div><span>Spend per concept</span><b>${money(team.spc)}</b></div><div><span>Videos / editor / week</span><b>${team.perWeek.toFixed(1)}</b></div><div><span>Editing now</span><b>${team.prod}</b><em class="muted" style="font-size:11px">${team.prod - team.prodDE} EN · ${team.prodDE} 🇩🇪 · ${team.prodPer.toFixed(1)} / editor</em></div></div>`;
+    <div><span>Hook · Hold</span><b>${pct(team.agg.hook, 0)} · ${pct(team.agg.hold, 0)}</b></div><div><span>Spend per concept</span><b>${money(team.spc)}</b></div><div><span>Videos / editor / week</span><b>${team.perWeek.toFixed(1)}</b></div><div><span>${hasDl ? 'Still editing' : 'Editing now'}</span><b>${hasDl ? team.prod - team.dl : team.prod}</b><em class="muted" style="font-size:11px">${hasDl ? `${team.prod} assigned · ${team.dl} delivered not uploaded · ${team.openPer.toFixed(1)} / editor` : `${team.prod - team.prodDE} EN · ${team.prodDE} 🇩🇪 · ${team.prodPer.toFixed(1)} / editor`}</em></div></div>`;
   h += '<div class="rs-grid">' + eds.map((e, idx) => {
     const tested = e.cs.filter(c => c.usd >= mk).length >= 2 ? e.cs.filter(c => c.usd >= mk) : e.cs.filter(c => c.sp > 0);
     const byR = tested.slice().sort((x, y) => y.r[S.model] - x.r[S.model]);
@@ -884,11 +888,12 @@ function pReports() {
     const perWeek = e.wk.reduce((x, y) => x + y, 0) / weeks.length;
     return `<div class="card rs-card">
       <div class="rs-head"><div class="portrait sm"><span>${esc(initials(e.n))}</span></div><div style="min-width:0"><div class="rs-name">${esc(e.n)}</div>
-        <div class="muted" style="font-size:12px">${e.cs.filter(isLive).length} concepts live · ${e.launches} new · ${e.year} videos delivered in 2026 · <b style="color:var(--text)">${e.prod} editing now</b>${e.prodDE ? ` (${e.prodEN} EN + ${e.prodDE} 🇩🇪)` : ''}</div></div>
+        <div class="muted" style="font-size:12px">${e.cs.filter(isLive).length} concepts live · ${e.launches} new · ${e.year} videos delivered in 2026 · ${hasDl ? `<b style="color:var(--text)">${e.open} still editing</b> (${e.prod} assigned, ${e.dl} delivered not uploaded)` : `<b style="color:var(--text)">${e.prod} editing now</b>${e.prodDE ? ` (${e.prodEN} EN + ${e.prodDE} 🇩🇪)` : ''}`}</div></div>
         ${BB && BB.editors[e.n] ? `<button class="btn ghost sm" data-bnme="${esc(e.n)}" title="Owner preview of ${esc(e.n)}'s bonus card" style="margin-left:auto;margin-right:8px">Bonus ${MON(BB.months[bmsL])}: <b class="gold">$${Math.round(BB.editors[e.n].reduce((x, c) => x + (c.m[bmsL][8] || 0), 0))}</b></button>` : ''}
         <div class="rs-rank">#${idx + 1}<span>by spend</span></div></div>
       <div class="rs-stats">
-        ${stat('Editing now', e.prod, chip(e.prod, team.prodPer), `${e.prodEN} English · ${e.prodDE} German 🇩🇪`)}
+        ${hasDl ? stat('Still editing', e.open, chip(e.open, team.openPer), `no delivery link yet · ${e.prod} assigned, <b style="color:var(--text)">${e.dl}</b> delivered not uploaded · ${e.prodEN} EN · ${e.prodDE} 🇩🇪`)
+          : stat('Editing now', e.prod, chip(e.prod, team.prodPer), `${e.prodEN} English · ${e.prodDE} German 🇩🇪`)}
         ${stat('Spend', money(e.a.sp), chip(e.cs.length ? e.a.sp / e.cs.length : null, team.spc), 'per concept: ' + money(e.cs.length ? e.a.sp / e.cs.length : 0))}
         ${stat(MODELS[S.model] + ' ROAS', `<span class="${rc(e.a.roas)}">${x2(e.a.roas)}</span>`, chip(e.a.roas, teamBm), money(e.a.rev) + ' revenue')}
         ${stat('Hit rate', pct(rate(e.hit), 0), chip(rate(e.hit), rate(team.hit), 'pt'), `${e.hit.hits} of ${e.hit.tested} with $1k+ spend`)}
